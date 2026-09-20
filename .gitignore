@@ -1,0 +1,22 @@
+# macOS and editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.idea/
+.vscode/
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Runtime and temporary files
+*.log
+*.tmp
+*.bak
+.tmp/
