@@ -1,0 +1,19 @@
+[Unit]
+Description=Microsoft Dev Tunnel host for %i
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+Environment=HOME=%h
+Environment=PATH=%h/bin:%h/.local/bin:%h/.devtunnel/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/env devtunnel host %i
+
+# Start a fresh host session before its 24-hour access token expires.
+RuntimeMaxSec=20h
+Restart=always
+RestartSec=30s
+KillSignal=SIGINT
+TimeoutStopSec=30s
+
+[Install]
+WantedBy=default.target

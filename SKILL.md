@@ -72,12 +72,40 @@ Run these commands on the gateway. Use `-g -d` for GitHub device-code login; use
 devtunnel user login -g -d
 devtunnel create gateway-ssh
 devtunnel port create gateway-ssh -p 22 --protocol auto
-devtunnel host gateway-ssh
 ```
 
-Keep `devtunnel host` running, for example inside `tmux`. The tunnel is private by default; do not enable anonymous access unless that is explicitly required.
+Create the tunnel and port only once. If the tunnel already exists, skip those
+two commands. On a Linux gateway, install the repository's systemd user service
+using the exact tunnel ID from `devtunnel list`:
 
-If the tunnel already exists, skip `create` and `port create`, then run `devtunnel host gateway-ssh`. If the CLI displays a fully qualified tunnel ID, use that exact ID on the local machine.
+```bash
+devtunnel list
+bash install-host-service.sh gateway-ssh.euw
+```
+
+The service restarts the host when the process exits and recycles the session
+every 20 hours to obtain a fresh host token before its documented 24-hour
+lifetime. Check status and logs with:
+
+```bash
+systemctl --user status devtunnel-host@gateway-ssh.euw.service
+journalctl --user -u devtunnel-host@gateway-ssh.euw.service -f
+```
+
+Enable user lingering with `sudo loginctl enable-linger "$USER"` if the service
+must start at boot before an interactive login. The Dev Tunnel user login can
+still expire or be revoked. Reauthenticate as the same user and restart the
+service when that happens:
+
+```bash
+devtunnel user login -g -d
+systemctl --user restart devtunnel-host@gateway-ssh.euw.service
+```
+
+The tunnel is private by default; do not enable anonymous access unless that
+is explicitly required.
+
+If the tunnel already exists, skip `create` and `port create`. Use the exact tunnel ID from `devtunnel list` when installing the service. Without systemd, run `devtunnel host TUNNEL_ID` manually and keep that process running.
 
 ## Connect locally
 
@@ -171,7 +199,8 @@ The final target connection also needs valid credentials. With ProxyJump, the lo
 ## Troubleshooting
 
 - Confirm the gateway can reach the target with `ssh target-host`.
-- Confirm `devtunnel host gateway-ssh` is still running on the gateway.
+- On a systemd-managed Linux gateway, inspect `systemctl --user status devtunnel-host@TUNNEL_ID.service` and `journalctl --user -u devtunnel-host@TUNNEL_ID.service`.
+- Confirm `devtunnel host TUNNEL_ID` is still running if using a manual host process.
 - Confirm `devtunnel connect gateway-ssh` is still running locally and use its actual local port.
 - Use `ssh -vvv -p PORT gateway-user@127.0.0.1` to distinguish tunnel/port failures from SSH authentication failures.
 - If the gateway SSH server is not on port 22, forward its actual port with `devtunnel port create gateway-ssh -p PORT`.

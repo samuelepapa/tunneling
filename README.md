@@ -64,19 +64,53 @@ password authenticate the SSH session.
 
 ### Remote gateway
 
-Run the following on the remote gateway. Create the tunnel and port only once;
-on later starts, skip those two commands and run `devtunnel host gateway-ssh`.
+Run the following on the remote gateway to create the tunnel and SSH port
+once. Then use the systemd setup below to host it automatically:
 
 ```bash
 devtunnel create gateway-ssh
 devtunnel port create gateway-ssh -p 22 --protocol auto
-devtunnel host gateway-ssh
 ```
 
 The gateway must have an SSH server listening on port 22. If SSH listens on a
 different port, use that port in `devtunnel port create`, for example
-`devtunnel port create gateway-ssh -p 2222 --protocol auto`. Keep the host
-process running, for example inside `tmux`.
+`devtunnel port create gateway-ssh -p 2222 --protocol auto`.
+
+### Keep the host running with systemd (Linux gateway)
+
+Authenticate `devtunnel` on the gateway first. Then install and start a
+systemd user service using the exact tunnel ID printed by `devtunnel list`:
+
+```bash
+devtunnel user login -g -d
+devtunnel list
+bash install-host-service.sh gateway-ssh.euw  # replace with the tunnel ID from the list
+```
+
+The service starts with the user manager, restarts if the host process exits,
+and deliberately starts a fresh host session every 20 hours. This recycles its
+tunnel access token before the documented 24-hour token lifetime. Check it with:
+
+```bash
+systemctl --user status devtunnel-host@gateway-ssh.euw.service
+journalctl --user -u devtunnel-host@gateway-ssh.euw.service -f
+```
+
+To start the service automatically at machine boot before the user logs in,
+enable lingering for that user:
+
+```bash
+sudo loginctl enable-linger "$USER"
+```
+
+Dev Tunnel's user login is still required to refresh host tokens. If that login
+expires or is revoked, authenticate again as the same user and restart the
+service:
+
+```bash
+devtunnel user login -g -d
+systemctl --user restart devtunnel-host@gateway-ssh.euw.service
+```
 
 ### Local machine
 
