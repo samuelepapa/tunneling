@@ -121,6 +121,8 @@ chmod +x connect-gateway-ssh.sh
 ./connect-gateway-ssh.sh dev-gateway gateway-user
 ```
 
+Add `--verbose` to show timestamped connection attempts, wait times, and retry backoff. The same mode can be enabled with `TUNNEL_VERBOSE=1`.
+
 The helper detects the local port assigned by Dev Tunnel and updates the exact `Host dev-gateway` block in `~/.ssh/config`. It preserves other SSH configuration and keeps the tunnel running until you stop it with `Ctrl-C`.
 
 Connect to the gateway with:
