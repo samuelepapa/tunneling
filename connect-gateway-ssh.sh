@@ -78,7 +78,7 @@ devtunnel connect "$TUNNEL_ID" > "$fifo" 2>&1 &
 connect_pid=$!
 
 local_port=''
-for _ in {1..120}; do
+while [[ -z "$local_port" ]]; do
     if [[ -s "$log_file" ]]; then
         forwarding="$(grep -Eo '(127\.0\.0\.1|localhost|\[::1\]):[0-9]{1,5}' "$log_file" \
             | head -n 1 || true)"
@@ -95,9 +95,6 @@ for _ in {1..120}; do
     fi
     sleep 0.1
 done
-
-[[ -n "$local_port" ]] || \
-    die "Timed out waiting for devtunnel to report a local port. See output above."
 
 config_tmp="$(mktemp "${SSH_CONFIG}.tmp.XXXXXX")"
 
