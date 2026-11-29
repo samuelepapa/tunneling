@@ -44,9 +44,6 @@ mkdir -p "$(dirname "$SSH_CONFIG")"
 chmod 700 "$(dirname "$SSH_CONFIG")"
 
 runtime_dir="$(mktemp -d "${TMPDIR:-/tmp}/devtunnel-ssh.XXXXXX")"
-log_file="$runtime_dir/connect.log"
-fifo="$runtime_dir/connect.fifo"
-mkfifo "$fifo"
 
 connect_pid=''
 tee_pid=''
@@ -70,30 +67,61 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-# tee keeps the Dev Tunnel output visible while also giving us a file from
-# which to extract the dynamically assigned local port.
-tee "$log_file" < "$fifo" &
-tee_pid=$!
-devtunnel connect "$TUNNEL_ID" > "$fifo" 2>&1 &
-connect_pid=$!
-
 local_port=''
+retry_delay=5
+attempt=0
 while [[ -z "$local_port" ]]; do
-    if [[ -s "$log_file" ]]; then
-        forwarding="$(grep -Eo '(127\.0\.0\.1|localhost|\[::1\]):[0-9]{1,5}' "$log_file" \
-            | head -n 1 || true)"
-        if [[ "$forwarding" =~ :([0-9]+)$ ]]; then
-            local_port="${BASH_REMATCH[1]}"
+    attempt=$((attempt + 1))
+    log_file="$runtime_dir/connect-${attempt}.log"
+    fifo="$runtime_dir/connect-${attempt}.fifo"
+    mkfifo "$fifo"
+
+    # tee keeps output visible and captures it so rate-limit failures can be
+    # retried without hiding other connection errors.
+    tee "$log_file" < "$fifo" &
+    tee_pid=$!
+    devtunnel connect "$TUNNEL_ID" > "$fifo" 2>&1 &
+    connect_pid=$!
+
+    while [[ -z "$local_port" ]]; do
+        if [[ -s "$log_file" ]]; then
+            forwarding="$(grep -Eo '(127\.0\.0\.1|localhost|\[::1\]):[0-9]{1,5}' "$log_file" \
+                | head -n 1 || true)"
+            if [[ "$forwarding" =~ :([0-9]+)$ ]]; then
+                local_port="${BASH_REMATCH[1]}"
+            fi
         fi
-    fi
+
+        [[ -n "$local_port" ]] && break
+        kill -0 "$connect_pid" 2>/dev/null || break
+        sleep 0.1
+    done
 
     [[ -n "$local_port" ]] && break
 
-    if ! kill -0 "$connect_pid" 2>/dev/null; then
-        wait "$connect_pid" 2>/dev/null || true
-        die "devtunnel connect exited before reporting a local port. See output above."
+    if wait "$connect_pid"; then
+        connect_status=0
+    else
+        connect_status=$?
     fi
-    sleep 0.1
+    wait "$tee_pid" 2>/dev/null || true
+    connect_pid=''
+    tee_pid=''
+
+    if grep -Eiq '429|rate limit exceeded|too many requests' "$log_file"; then
+        printf 'Dev Tunnel relay is rate-limiting the connection; retrying in %s seconds. Press Ctrl-C to stop.\n' \
+            "$retry_delay" >&2
+        sleep "$retry_delay"
+        if (( retry_delay < 60 )); then
+            retry_delay=$((retry_delay * 2))
+            if (( retry_delay > 60 )); then
+                retry_delay=60
+            fi
+        fi
+        continue
+    fi
+
+    die "devtunnel connect exited with status $connect_status before reporting a local port. See output above."
 done
 
 config_tmp="$(mktemp "${SSH_CONFIG}.tmp.XXXXXX")"
